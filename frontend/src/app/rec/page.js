@@ -11,11 +11,72 @@ const Rec = () => {
   const [topProblems, setTopProblems] = useState([]);
   const [userData, setUserData] = useState(null);
   const router = useRouter();
-  const auth = getAuth(app);
+  let auth = null;
+  try {
+    auth = getAuth(app);
+  } catch (e) {
+    console.log("Firebase Auth disabled:", e.message);
+  }
   const [user, setUser] = useState(null); 
   useEffect(() => {
+    let unsubscribe = null;
     const fetchUserData = async () => {
-      const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      // Local Storage session fallback check
+      const localEmail = typeof window !== 'undefined' ? localStorage.getItem('local_user') : null;
+      if (localEmail) {
+        const localUser = { email: localEmail };
+        setUser(localUser);
+        try {
+          const response = await fetch('http://127.0.0.1:8080/getSolvedQuestions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ email: localEmail }),
+          });
+          const userResponseData = await response.json();
+
+          if (userResponseData.status) {
+            setUserData(userResponseData);
+          } else {
+            console.error('Failed to fetch user data');
+          }
+          console.log(userResponseData);
+
+          const solvedQuestions = userResponseData.solved_questions || ["two-sum", "add-two-integers"];
+          console.log(solvedQuestions);
+
+          const recResponse = await axios.post('http://127.0.0.1:8080/recommend', {
+            solved_questions: solvedQuestions,
+            count: 10,
+          });
+
+          const recommendedSlugs = recResponse.data.recommendations
+            .map(([slug]) => slug)
+            .slice(0, 10);
+          
+          console.log(recommendedSlugs);
+          const recommendedProblems = Object.values(data)
+            .filter((problem) => recommendedSlugs.includes(problem.titleSlug))
+            .map((problem) => ({
+              ...problem,
+              solved: false,
+              expanded: false,
+            }));
+
+          setTopProblems(recommendedProblems);
+        } catch (error) {
+          console.error('Error fetching user or recommendations:', error);
+        }
+        return;
+      }
+
+      // Firebase Fallback
+      if (!auth) {
+        router.push('/register');
+        return;
+      }
+      unsubscribe = onAuthStateChanged(auth, async (user) => {
         if (user) {
           setUser(user);
           try {
@@ -38,7 +99,7 @@ const Rec = () => {
             const solvedQuestions = userResponseData.solved_questions || ["two-sum", "add-two-integers"];
             console.log(solvedQuestions);
 
-            const recResponse = await axios.post('http://127.0.0.1:5000/recommend', {
+            const recResponse = await axios.post('http://127.0.0.1:8080/recommend', {
               solved_questions: solvedQuestions,
               count: 10,
             });
@@ -60,18 +121,19 @@ const Rec = () => {
 
             // Set the recommended problems to the state
             setTopProblems(recommendedProblems); 
-      } catch (error) {
+          } catch (error) {
             console.error('Error fetching user or recommendations:', error);
           }
         } else {
           router.push('/register');
         }
       });
-  
-      return () => unsubscribe();
     };
   
     fetchUserData();
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
   }, [auth, router]);
   
   const toggleSolved = async (index) => {

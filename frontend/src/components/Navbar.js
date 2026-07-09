@@ -7,14 +7,28 @@ import { motion } from 'framer-motion';
 
 const Navbar = () => {
   const [user, setUser] = useState(null);
-  const auth = getAuth(app);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-    });
-    return () => unsubscribe();
-  }, [auth]);
+    // Local session fallback check
+    const localEmail = typeof window !== 'undefined' ? localStorage.getItem('local_user') : null;
+    if (localEmail) {
+      setUser({ email: localEmail });
+    }
+
+    try {
+      const auth = getAuth(app);
+      const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+        if (currentUser) {
+          setUser(currentUser);
+        } else if (!localEmail) {
+          setUser(null);
+        }
+      });
+      return () => unsubscribe();
+    } catch (e) {
+      console.log("Firebase Auth failed to initialize, relying on local session fallback:", e.message);
+    }
+  }, []);
 
   const Navigations = [
     ["Home", "/#"],

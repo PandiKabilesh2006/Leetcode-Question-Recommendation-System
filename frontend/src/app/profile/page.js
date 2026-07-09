@@ -12,10 +12,35 @@ const Profile = () => {
   const [error, setError] = useState('');
   const [notification, setNotification] = useState({ message: '', type: '' });
   const router = useRouter();
-  const auth = getAuth();
+  let auth = null;
+  try {
+    auth = getAuth();
+  } catch (e) {
+    console.log("Firebase Auth disabled:", e.message);
+  }
   const [image, setImage] = useState(null);
 
   useEffect(() => {
+    const localEmail = typeof window !== 'undefined' ? localStorage.getItem('local_user') : null;
+    if (localEmail) {
+      const runLocalProfile = async () => {
+        const mockUser = { email: localEmail };
+        setUser(mockUser);
+        await getUserData(localEmail);
+        await fetchImage(localEmail);
+        setLoading(false);
+        await updateSolvedWithLeetCode(localEmail);
+      };
+      runLocalProfile();
+      return;
+    }
+
+    if (!auth) {
+      router.push('/register');
+      setLoading(false);
+      return;
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         setUser(user);
@@ -57,7 +82,7 @@ const Profile = () => {
   const fetchImage = async (email) => {
     const filename = email.replace('@', '-').replace('.', '-') + '.png';
     try {
-      const response = await fetch('http://127.0.0.1:5000/download', {
+      const response = await fetch('http://127.0.0.1:8080/download', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -85,7 +110,7 @@ const Profile = () => {
         formData.append('file', file);
         formData.append('filename', filename);
 
-        const response = await fetch('http://127.0.0.1:5000/upload', {
+        const response = await fetch('http://127.0.0.1:8080/upload', {
           method: 'POST',
           body: formData,
         });
@@ -105,7 +130,7 @@ const Profile = () => {
     const filename = user.email.replace('@', '-').replace('.', '-') + '.png';
     setImage(null);
     try {
-      const response = await fetch('http://127.0.0.1:5000/delete', {
+      const response = await fetch('http://127.0.0.1:8080/delete', {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
@@ -123,7 +148,12 @@ const Profile = () => {
 
   const handleLogout = async () => {
     try {
-      await signOut(auth);
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('local_user');
+      }
+      if (auth) {
+        await signOut(auth);
+      }
       router.push('/register');
     } catch (error) {
       console.log("Error signing out: ", error.message);
