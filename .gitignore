@@ -1,0 +1,9 @@
+
+README.md
+LICENSE
+*.db
+*.pkl
+*.npy
+doc_ids.json
+__pycache__/
+.DS_Store
